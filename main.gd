@@ -7,9 +7,10 @@ const PLAYER_SPEED := 340.0
 const ENEMY_SPEED := 118.0
 
 var player := Vector2(640, 575)
-var enemies: Array[Vector2] = []
+var enemies: Array[Dictionary] = []
 var shots: Array[Dictionary] = []
 var shards: Array[Vector2] = []
+var emeralds: Array[Vector2] = []
 var score := 0
 var lives := 3
 var elapsed := 0.0
@@ -92,10 +93,15 @@ func _process(delta: float) -> void:
 
 	if spawn_clock > maxf(0.38, 1.1 - elapsed * 0.012):
 		spawn_clock = 0
-		enemies.append(Vector2(randf_range(38, FIELD.x - 38), -30))
+		# A rarer emerald carrier moves faster and rewards careful aim.
+		var is_emerald_carrier := randf() < 0.18
+		enemies.append({"pos": Vector2(randf_range(38, FIELD.x - 38), -30), "emerald_carrier": is_emerald_carrier})
 	for i in range(enemies.size() - 1, -1, -1):
-		enemies[i].y += (ENEMY_SPEED + minf(elapsed * 2.0, 100)) * delta
-		if enemies[i].y > FIELD.y + 40:
+		var enemy: Dictionary = enemies[i]
+		var speed_multiplier := 1.35 if enemy.emerald_carrier else 1.0
+		enemy.pos.y += (ENEMY_SPEED * speed_multiplier + minf(elapsed * 2.0, 100)) * delta
+		enemies[i] = enemy
+		if enemy.pos.y > FIELD.y + 40:
 			enemies.remove_at(i)
 			lives -= 1
 			if lives <= 0: _end_game()
@@ -107,12 +113,19 @@ func _process(delta: float) -> void:
 	for i in range(shards.size() - 1, -1, -1):
 		shards[i].y += 170 * delta
 		if shards[i].y > FIELD.y + 20: shards.remove_at(i)
+	for i in range(emeralds.size() - 1, -1, -1):
+		emeralds[i].y += 170 * delta
+		if emeralds[i].y > FIELD.y + 20: emeralds.remove_at(i)
 
 	for si in range(shots.size() - 1, -1, -1):
 		var hit := false
 		for ei in range(enemies.size() - 1, -1, -1):
-			if shots[si].pos.distance_to(enemies[ei]) < 27:
-				shards.append(enemies[ei])
+			var enemy: Dictionary = enemies[ei]
+			if shots[si].pos.distance_to(enemy.pos) < 27:
+				if enemy.emerald_carrier:
+					emeralds.append(enemy.pos)
+				else:
+					shards.append(enemy.pos)
 				enemies.remove_at(ei)
 				shots.remove_at(si)
 				score += 10
@@ -120,7 +133,8 @@ func _process(delta: float) -> void:
 				break
 		if hit: continue
 	for i in range(enemies.size() - 1, -1, -1):
-		if invulnerable <= 0 and enemies[i].distance_to(player) < 34:
+		var enemy: Dictionary = enemies[i]
+		if invulnerable <= 0 and enemy.pos.distance_to(player) < 34:
 			enemies.remove_at(i)
 			lives -= 1
 			invulnerable = 1.0
@@ -130,6 +144,10 @@ func _process(delta: float) -> void:
 		if shards[i].distance_to(player) < 28:
 			shards.remove_at(i)
 			score += 25
+	for i in range(emeralds.size() - 1, -1, -1):
+		if emeralds[i].distance_to(player) < 28:
+			emeralds.remove_at(i)
+			score += 100
 	queue_redraw()
 
 func _draw() -> void:
@@ -147,9 +165,14 @@ func _draw() -> void:
 	for p in shots:
 		draw_circle(p.pos, 5, Color("71f9ff"))
 		draw_line(p.pos + Vector2(0, 7), p.pos + Vector2(0, 23), Color(0.3, 0.9, 1, 0.55), 3)
-	for e in enemies: _draw_enemy(e)
+	for enemy in enemies:
+		if enemy.emerald_carrier: _draw_emerald_enemy(enemy.pos)
+		else: _draw_enemy(enemy.pos)
 	for s in shards:
 		draw_colored_polygon(PackedVector2Array([s + Vector2(0, -9), s + Vector2(7, 0), s + Vector2(0, 9), s + Vector2(-7, 0)]), Color("ffd166"))
+	for e in emeralds:
+		draw_colored_polygon(PackedVector2Array([e + Vector2(0, -12), e + Vector2(9, 0), e + Vector2(0, 12), e + Vector2(-9, 0)]), Color("43e08b"))
+		draw_circle(e, 3, Color("d4ffe7"))
 	if invulnerable <= 0 or int(elapsed * 12) % 2 == 0: _draw_player(player)
 	if ended:
 		draw_rect(Rect2(0, 0, FIELD.x, FIELD.y), Color(0.01, 0.02, 0.06, 0.76))
@@ -182,6 +205,11 @@ func _draw_enemy(p: Vector2) -> void:
 	draw_colored_polygon(PackedVector2Array([p + Vector2(0, 23), p + Vector2(23, -10), p + Vector2(10, -5), p + Vector2(0, -19), p + Vector2(-10, -5), p + Vector2(-23, -10)]), Color("f15b70"))
 	draw_circle(p + Vector2(0, 3), 5, Color("ffb0a4"))
 
+func _draw_emerald_enemy(p: Vector2) -> void:
+	# Green crescent styling distinguishes the faster emerald carrier at a glance.
+	draw_colored_polygon(PackedVector2Array([p + Vector2(0, 25), p + Vector2(25, -11), p + Vector2(11, -6), p + Vector2(0, -21), p + Vector2(-11, -6), p + Vector2(-25, -11)]), Color("42d98b"))
+	draw_circle(p + Vector2(0, 3), 6, Color("c2ffe0"))
+
 func _end_game() -> void:
 	ended = true
 	best = maxi(best, score)
@@ -194,6 +222,7 @@ func _reset_game() -> void:
 	enemies.clear()
 	shots.clear()
 	shards.clear()
+	emeralds.clear()
 	score = 0
 	lives = 3
 	elapsed = 0
