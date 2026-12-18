@@ -1,6 +1,6 @@
 extends Node2D
 
-const FIELD := Vector2(1280, 800)
+var FIELD := Vector2(2560, 1440)
 const PLAYER_SPEED := 340.0
 const ENEMY_SPEED := 118.0
 
@@ -16,15 +16,57 @@ var fire_clock := 0.0
 var invulnerable := 0.0
 var ended := false
 var best := 0
+var screen := "menu"
+var resolutions := [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1366, 768), Vector2i(1440, 900), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(2560, 1440), Vector2i(3840, 2160)]
+var selected_resolution := 7
+
+# Scale menu spacing, click targets, and typography from a 1280 x 800 baseline.
+func _ui_scale() -> float:
+	return minf(FIELD.x / 1280.0, FIELD.y / 800.0)
 
 func _ready() -> void:
 	best = int(ConfigFile.new().get_value("game", "best", 0))
+	var current_size := DisplayServer.window_get_size()
+	for i in range(resolutions.size()):
+		if resolutions[i] == current_size: selected_resolution = i
 	set_process(true)
 
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var p: Vector2 = event.position
+		var center := FIELD.x * 0.5
+		var center_y := FIELD.y * 0.5
+		var ui_scale := _ui_scale()
+		if screen == "menu":
+			if absf(p.x - center) < 180 * ui_scale and absf(p.y - (center_y + 20 * ui_scale)) < 28 * ui_scale:
+				_reset_game()
+				screen = "playing"
+			elif absf(p.x - center) < 180 * ui_scale and absf(p.y - (center_y + 90 * ui_scale)) < 28 * ui_scale:
+				screen = "settings"
+		elif screen == "settings":
+			if absf(p.x - center) < 240 * ui_scale and absf(p.y - (center_y - 8 * ui_scale)) < 30 * ui_scale:
+				selected_resolution = (selected_resolution + 1) % resolutions.size()
+			elif absf(p.x - center) < 200 * ui_scale and absf(p.y - (center_y + 65 * ui_scale)) < 28 * ui_scale:
+				_apply_resolution()
+			elif absf(p.x - center) < 180 * ui_scale and absf(p.y - (center_y + 135 * ui_scale)) < 28 * ui_scale:
+				screen = "menu"
+		queue_redraw()
+
+func _apply_resolution() -> void:
+	var size: Vector2i = resolutions[selected_resolution]
+	get_window().size = size
+	get_window().content_scale_size = size
+	FIELD = Vector2(size)
+	player = Vector2(FIELD.x * 0.5, FIELD.y - 145)
+
 func _process(delta: float) -> void:
+	if screen != "playing":
+		queue_redraw()
+		return
 	if ended:
 		if Input.is_action_just_pressed("ui_accept") or Input.is_key_pressed(KEY_R):
 			_reset_game()
+			screen = "playing"
 		queue_redraw()
 		return
 
@@ -110,6 +152,22 @@ func _draw() -> void:
 		draw_string(ThemeDB.fallback_font, Vector2(0, 335), "SIGNAL LOST", HORIZONTAL_ALIGNMENT_CENTER, FIELD.x, 42, Color("ff7188"))
 		draw_string(ThemeDB.fallback_font, Vector2(0, 390), "SCORE  %06d     BEST  %06d" % [score, best], HORIZONTAL_ALIGNMENT_CENTER, FIELD.x, 18, Color("eaf4ff"))
 		draw_string(ThemeDB.fallback_font, Vector2(0, 450), "PRESS R OR ENTER TO FLY AGAIN", HORIZONTAL_ALIGNMENT_CENTER, FIELD.x, 15, Color("62deea"))
+	if screen != "playing":
+		# Scale menu layout together so text stays readable at every selected resolution.
+		var ui_scale := _ui_scale()
+		var title_size := roundi(52 * ui_scale)
+		var button_size := roundi(22 * ui_scale)
+		draw_rect(Rect2(0, 0, FIELD.x, FIELD.y), Color(0.01, 0.025, 0.06, 0.92))
+		draw_string(ThemeDB.fallback_font, Vector2(0, FIELD.y * 0.5 - 105 * ui_scale), "BATWING", HORIZONTAL_ALIGNMENT_CENTER, FIELD.x, title_size, Color("62deea"))
+		if screen == "menu":
+			draw_string(ThemeDB.fallback_font, Vector2(0, FIELD.y * 0.5 + 30 * ui_scale), "START", HORIZONTAL_ALIGNMENT_CENTER, FIELD.x, button_size, Color("f4f7ff"))
+			draw_string(ThemeDB.fallback_font, Vector2(0, FIELD.y * 0.5 + 100 * ui_scale), "SETTINGS", HORIZONTAL_ALIGNMENT_CENTER, FIELD.x, roundi(20 * ui_scale), Color("91aabe"))
+			draw_string(ThemeDB.fallback_font, Vector2(0, FIELD.y * 0.5 + 175 * ui_scale), "CLICK AN OPTION", HORIZONTAL_ALIGNMENT_CENTER, FIELD.x, roundi(13 * ui_scale), Color("607d91"))
+		else:
+			draw_string(ThemeDB.fallback_font, Vector2(0, FIELD.y * 0.5 - 25 * ui_scale), "SETTINGS", HORIZONTAL_ALIGNMENT_CENTER, FIELD.x, roundi(25 * ui_scale), Color("f4f7ff"))
+			draw_string(ThemeDB.fallback_font, Vector2(0, FIELD.y * 0.5 + 1 * ui_scale), "RESOLUTION   %d x %d   (click to change)" % [resolutions[selected_resolution].x, resolutions[selected_resolution].y], HORIZONTAL_ALIGNMENT_CENTER, FIELD.x, roundi(17 * ui_scale), Color("62deea"))
+			draw_string(ThemeDB.fallback_font, Vector2(0, FIELD.y * 0.5 + 75 * ui_scale), "APPLY", HORIZONTAL_ALIGNMENT_CENTER, FIELD.x, roundi(19 * ui_scale), Color("f4f7ff"))
+			draw_string(ThemeDB.fallback_font, Vector2(0, FIELD.y * 0.5 + 145 * ui_scale), "BACK", HORIZONTAL_ALIGNMENT_CENTER, FIELD.x, roundi(17 * ui_scale), Color("91aabe"))
 
 func _draw_player(p: Vector2) -> void:
 	draw_colored_polygon(PackedVector2Array([p + Vector2(0, -25), p + Vector2(21, 17), p + Vector2(0, 9), p + Vector2(-21, 17)]), Color("63d9e8"))
@@ -128,7 +186,7 @@ func _end_game() -> void:
 	cfg.save("user://batwing.cfg")
 
 func _reset_game() -> void:
-	player = Vector2(640, 655)
+	player = Vector2(FIELD.x * 0.5, FIELD.y - 145)
 	enemies.clear()
 	shots.clear()
 	shards.clear()
