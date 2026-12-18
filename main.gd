@@ -1,10 +1,12 @@
 extends Node2D
 
-var FIELD := Vector2(2560, 1440)
+# Fixed gameplay coordinates: window resolution changes presentation, not game difficulty.
+const BASE_FIELD := Vector2(1280, 720)
+var FIELD := BASE_FIELD
 const PLAYER_SPEED := 340.0
 const ENEMY_SPEED := 118.0
 
-var player := Vector2(640, 655)
+var player := Vector2(640, 575)
 var enemies: Array[Vector2] = []
 var shots: Array[Dictionary] = []
 var shards: Array[Vector2] = []
@@ -20,15 +22,16 @@ var screen := "menu"
 var resolutions := [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1366, 768), Vector2i(1440, 900), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(2560, 1440), Vector2i(3840, 2160)]
 var selected_resolution := 7
 
-# Scale menu spacing, click targets, and typography from a 1280 x 800 baseline.
+# Menu coordinates are in the fixed gameplay space; Godot scales them with the window.
 func _ui_scale() -> float:
-	return minf(FIELD.x / 1280.0, FIELD.y / 800.0)
+	return 1.0
 
 func _ready() -> void:
 	best = int(ConfigFile.new().get_value("game", "best", 0))
 	var current_size := DisplayServer.window_get_size()
 	for i in range(resolutions.size()):
 		if resolutions[i] == current_size: selected_resolution = i
+	get_window().content_scale_size = Vector2i(BASE_FIELD)
 	set_process(true)
 
 func _input(event: InputEvent) -> void:
@@ -55,8 +58,9 @@ func _input(event: InputEvent) -> void:
 func _apply_resolution() -> void:
 	var size: Vector2i = resolutions[selected_resolution]
 	get_window().size = size
-	get_window().content_scale_size = size
-	FIELD = Vector2(size)
+	# Keep the same virtual playfield at every output resolution to preserve balance.
+	get_window().content_scale_size = Vector2i(BASE_FIELD)
+	FIELD = BASE_FIELD
 	player = Vector2(FIELD.x * 0.5, FIELD.y - 145)
 
 func _process(delta: float) -> void:
