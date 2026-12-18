@@ -12,6 +12,7 @@ var shots: Array[Dictionary] = []
 var shards: Array[Vector2] = []
 var emeralds: Array[Vector2] = []
 var powerups: Array[Vector2] = []
+var shield_orbs: Array[Vector2] = []
 var score := 0
 var lives := 3
 var elapsed := 0.0
@@ -25,6 +26,9 @@ var resolutions := [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1366, 768
 var selected_resolution := 7
 var seeker_time_left := 0.0
 var shot_count := 0
+var shield_active := false
+var orb_spawn_clock := 0.0
+var next_orb_spawn := 12.0
 
 # Menu coordinates are in the fixed gameplay space; Godot scales them with the window.
 func _ui_scale() -> float:
@@ -83,6 +87,12 @@ func _process(delta: float) -> void:
 	fire_clock -= delta
 	invulnerable = maxf(0.0, invulnerable - delta)
 	seeker_time_left = maxf(0.0, seeker_time_left - delta)
+	orb_spawn_clock += delta
+	if orb_spawn_clock >= next_orb_spawn and shield_orbs.is_empty():
+		# Spawn an occasional shield orb near the top of the playfield.
+		shield_orbs.append(Vector2(randf_range(50, FIELD.x - 50), -20))
+		orb_spawn_clock = 0.0
+		next_orb_spawn = randf_range(12.0, 20.0)
 	var move := Vector2.ZERO
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): move.x -= 1
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): move.x += 1
@@ -139,6 +149,9 @@ func _process(delta: float) -> void:
 	for i in range(powerups.size() - 1, -1, -1):
 		powerups[i].y += 150 * delta
 		if powerups[i].y > FIELD.y + 20: powerups.remove_at(i)
+	for i in range(shield_orbs.size() - 1, -1, -1):
+		shield_orbs[i].y += 135 * delta
+		if shield_orbs[i].y > FIELD.y + 20: shield_orbs.remove_at(i)
 
 	for si in range(shots.size() - 1, -1, -1):
 		var hit := false
@@ -161,9 +174,13 @@ func _process(delta: float) -> void:
 		var enemy: Dictionary = enemies[i]
 		if invulnerable <= 0 and enemy.pos.distance_to(player) < 34:
 			enemies.remove_at(i)
-			lives -= 1
-			invulnerable = 1.0
-			if lives <= 0: _end_game()
+			if shield_active:
+				# The phase shield is consumed by the first collision and protects the hull.
+				shield_active = false
+			else:
+				lives -= 1
+				invulnerable = 1.0
+				if lives <= 0: _end_game()
 			break
 	for i in range(shards.size() - 1, -1, -1):
 		if shards[i].distance_to(player) < 28:
@@ -178,6 +195,10 @@ func _process(delta: float) -> void:
 			powerups.remove_at(i)
 			seeker_time_left = 10.0
 			shot_count = 0
+	for i in range(shield_orbs.size() - 1, -1, -1):
+		if shield_orbs[i].distance_to(player) < 32:
+			shield_orbs.remove_at(i)
+			shield_active = true
 	queue_redraw()
 
 func _draw() -> void:
@@ -209,6 +230,14 @@ func _draw() -> void:
 		draw_string(ThemeDB.fallback_font, p + Vector2(-4, 5), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("ffffff"))
 	if seeker_time_left > 0:
 		draw_string(ThemeDB.fallback_font, Vector2(28, 96), "SEEKER READY  •  %.1fs" % seeker_time_left, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("c77dff"))
+	for orb in shield_orbs:
+		# Layered translucent circles make the falling shield pickup glow.
+		draw_circle(orb, 15, Color(0.2, 0.65, 1.0, 0.18))
+		draw_circle(orb, 9, Color(0.35, 0.8, 1.0, 0.48))
+		draw_circle(orb, 4, Color("e1f8ff"))
+	if shield_active:
+		# A blue ring remains visible around the ship until it absorbs one collision.
+		draw_arc(player, 38, 0, TAU, 48, Color(0.25, 0.72, 1.0, 0.9), 4.0)
 	if invulnerable <= 0 or int(elapsed * 12) % 2 == 0: _draw_player(player)
 	if ended:
 		draw_rect(Rect2(0, 0, FIELD.x, FIELD.y), Color(0.01, 0.02, 0.06, 0.76))
@@ -265,6 +294,7 @@ func _reset_game() -> void:
 	shards.clear()
 	emeralds.clear()
 	powerups.clear()
+	shield_orbs.clear()
 	score = 0
 	lives = 3
 	elapsed = 0
@@ -273,4 +303,7 @@ func _reset_game() -> void:
 	invulnerable = 0
 	seeker_time_left = 0
 	shot_count = 0
+	shield_active = false
+	orb_spawn_clock = 0.0
+	next_orb_spawn = randf_range(12.0, 20.0)
 	ended = false

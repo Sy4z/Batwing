@@ -20,6 +20,7 @@ Open this folder as a project in Godot 4.4 or later, then press **F6** to run th
 - **Green enemy** — moves faster; drops an emerald worth 100 points
 - **Purple enemy** — weaves from side to side; drops a seeker power-up
 - **Seeker power-up** — lasts 10 seconds and turns every fourth shot into a missile that homes toward the nearest enemy
+- **Glowing blue orb** — appears occasionally; collecting it surrounds the ship with a phase shield that absorbs one enemy collision
 - Destroying any enemy also awards 10 points
 
 The default game window is 2560 × 1440. Settings offers common resolutions from 1280 × 720 through 3840 × 2160. The gameplay area remains a fixed 1280 × 720, so changing the window size does not increase the playable area or enemy spawn width. Your best score is saved locally.
