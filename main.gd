@@ -128,6 +128,9 @@ func _process(delta: float) -> void:
 		enemy.pos.y += (ENEMY_SPEED * speed_multiplier + minf(elapsed * 2.0, 100)) * delta
 		if enemy.type == "purple":
 			enemy.pos.x = clampf(enemy.origin_x + sin(elapsed * 2.4 + enemy.phase) * 150, 30, FIELD.x - 30)
+		elif enemy.type == "star":
+			# The star ship makes a tight, quick wiggle while continuing downward.
+			enemy.pos.x = clampf(enemy.origin_x + sin(elapsed * 5.0 + enemy.phase) * 55, 30, FIELD.x - 30)
 		enemies[i] = enemy
 		if enemy.pos.y > FIELD.y + 40:
 			# Enemies that escape the playfield no longer damage the player's hull.
