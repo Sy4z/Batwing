@@ -13,6 +13,7 @@ var shards: Array[Vector2] = []
 var emeralds: Array[Vector2] = []
 var powerups: Array[Vector2] = []
 var shield_orbs: Array[Vector2] = []
+var nova_pickups: Array[Vector2] = []
 var score := 0
 var lives := 3
 var elapsed := 0.0
@@ -29,6 +30,8 @@ var shot_count := 0
 var shield_active := false
 var orb_spawn_clock := 0.0
 var next_orb_spawn := 12.0
+var nova_time_left := 0.0
+var nova_cooldown := 0.0
 
 # Menu coordinates are in the fixed gameplay space; Godot scales them with the window.
 func _ui_scale() -> float:
@@ -87,6 +90,11 @@ func _process(delta: float) -> void:
 	fire_clock -= delta
 	invulnerable = maxf(0.0, invulnerable - delta)
 	seeker_time_left = maxf(0.0, seeker_time_left - delta)
+	nova_time_left = maxf(0.0, nova_time_left - delta)
+	nova_cooldown -= delta
+	if nova_time_left > 0 and nova_cooldown <= 0:
+		_fire_nova()
+		nova_cooldown = 2.5
 	orb_spawn_clock += delta
 	if orb_spawn_clock >= next_orb_spawn and shield_orbs.is_empty():
 		# Spawn an occasional shield orb near the top of the playfield.
@@ -111,7 +119,7 @@ func _process(delta: float) -> void:
 		spawn_clock = 0
 		# Purple ships weave; emerald carriers remain a little faster than standard ships.
 		var roll := randf()
-		var enemy_type := "purple" if roll < 0.12 else ("emerald" if roll < 0.30 else "normal")
+		var enemy_type := "star" if roll < 0.08 else ("purple" if roll < 0.20 else ("emerald" if roll < 0.38 else "normal"))
 		var spawn_x := randf_range(38, FIELD.x - 38)
 		enemies.append({"pos": Vector2(spawn_x, -30), "type": enemy_type, "phase": randf_range(0, TAU), "origin_x": spawn_x})
 	for i in range(enemies.size() - 1, -1, -1):
@@ -138,7 +146,8 @@ func _process(delta: float) -> void:
 			shot.vel = shot.pos.direction_to(target) * 680.0
 		shot.pos += shot.vel * delta
 		shots[i] = shot
-		if shot.pos.y < -20: shots.remove_at(i)
+		if shot.pos.y < -20 or shot.pos.y > FIELD.y + 20 or shot.pos.x < -20 or shot.pos.x > FIELD.x + 20:
+			shots.remove_at(i)
 	for i in range(shards.size() - 1, -1, -1):
 		shards[i].y += 170 * delta
 		if shards[i].y > FIELD.y + 20: shards.remove_at(i)
@@ -151,6 +160,9 @@ func _process(delta: float) -> void:
 	for i in range(shield_orbs.size() - 1, -1, -1):
 		shield_orbs[i].y += 135 * delta
 		if shield_orbs[i].y > FIELD.y + 20: shield_orbs.remove_at(i)
+	for i in range(nova_pickups.size() - 1, -1, -1):
+		nova_pickups[i].y += 150 * delta
+		if nova_pickups[i].y > FIELD.y + 20: nova_pickups.remove_at(i)
 
 	for si in range(shots.size() - 1, -1, -1):
 		var hit := false
@@ -161,6 +173,8 @@ func _process(delta: float) -> void:
 					emeralds.append(enemy.pos)
 				elif enemy.type == "purple":
 					powerups.append(enemy.pos)
+				elif enemy.type == "star":
+					nova_pickups.append(enemy.pos)
 				else:
 					shards.append(enemy.pos)
 				enemies.remove_at(ei)
@@ -198,6 +212,11 @@ func _process(delta: float) -> void:
 		if shield_orbs[i].distance_to(player) < 32:
 			shield_orbs.remove_at(i)
 			shield_active = true
+	for i in range(nova_pickups.size() - 1, -1, -1):
+		if nova_pickups[i].distance_to(player) < 30:
+			nova_pickups.remove_at(i)
+			nova_time_left = 10.0
+			nova_cooldown = 0.0
 	queue_redraw()
 
 func _draw() -> void:
@@ -212,12 +231,14 @@ func _draw() -> void:
 	draw_string(ThemeDB.fallback_font, Vector2(28, 59), "WASD / ARROWS  •  AUTO-FIRE  •  COLLECT THE SHARDS", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("91aabe"))
 	draw_string(ThemeDB.fallback_font, Vector2(980, 37), "SCORE  %06d" % score, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("f4f7ff"))
 	draw_string(ThemeDB.fallback_font, Vector2(980, 60), "HULL  " + "◆ ".repeat(lives).strip_edges(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("ff7188"))
-	for p in shots:
-		draw_circle(p.pos, 5, Color("71f9ff"))
-		draw_line(p.pos + Vector2(0, 7), p.pos + Vector2(0, 23), Color(0.3, 0.9, 1, 0.55), 3)
+	for shot in shots:
+		var shot_color := Color("ffd84a") if shot.get("nova", false) else Color("71f9ff")
+		draw_circle(shot.pos, 5, shot_color)
+		draw_line(shot.pos - shot.vel.normalized() * 7, shot.pos - shot.vel.normalized() * 23, shot_color * Color(1, 1, 1, 0.55), 3)
 	for enemy in enemies:
 		if enemy.type == "emerald": _draw_emerald_enemy(enemy.pos)
 		elif enemy.type == "purple": _draw_purple_enemy(enemy.pos)
+		elif enemy.type == "star": _draw_star_enemy(enemy.pos)
 		else: _draw_enemy(enemy.pos)
 	for s in shards:
 		draw_colored_polygon(PackedVector2Array([s + Vector2(0, -9), s + Vector2(7, 0), s + Vector2(0, 9), s + Vector2(-7, 0)]), Color("ffd166"))
@@ -234,6 +255,10 @@ func _draw() -> void:
 		draw_circle(orb, 15, Color(0.2, 0.65, 1.0, 0.18))
 		draw_circle(orb, 9, Color(0.35, 0.8, 1.0, 0.48))
 		draw_circle(orb, 4, Color("e1f8ff"))
+	for pickup in nova_pickups:
+		_draw_star(pickup, 14, Color("ffd84a"))
+	if nova_time_left > 0:
+		draw_string(ThemeDB.fallback_font, Vector2(28, 116), "NOVA ACTIVE  •  %.1fs" % nova_time_left, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ffd84a"))
 	if shield_active:
 		# A blue ring remains visible around the ship until it absorbs one collision.
 		draw_arc(player, 38, 0, TAU, 48, Color(0.25, 0.72, 1.0, 0.9), 4.0)
@@ -279,6 +304,27 @@ func _draw_purple_enemy(p: Vector2) -> void:
 	draw_colored_polygon(PackedVector2Array([p + Vector2(0, 23), p + Vector2(27, -8), p + Vector2(12, -4), p + Vector2(0, -20), p + Vector2(-12, -4), p + Vector2(-27, -8)]), Color("a855f7"))
 	draw_circle(p + Vector2(0, 3), 6, Color("ead4ff"))
 
+func _draw_star_enemy(p: Vector2) -> void:
+	_draw_star(p, 25, Color("ffd84a"))
+	draw_circle(p, 5, Color("fff6bb"))
+
+func _draw_star(p: Vector2, radius: float, color: Color) -> void:
+	# Build a five-point star used by both the yellow enemy and its pickup.
+	var points := PackedVector2Array()
+	for i in range(10):
+		var angle := -PI * 0.5 + i * PI / 5.0
+		var point_radius := radius if i % 2 == 0 else radius * 0.45
+		points.append(p + Vector2(cos(angle), sin(angle)) * point_radius)
+	draw_colored_polygon(points, color)
+
+func _fire_nova() -> void:
+	# Radial bullets share the standard enemy hit logic, so each one deals regular damage.
+	const NOVA_BULLET_COUNT := 16
+	for i in range(NOVA_BULLET_COUNT):
+		var angle := TAU * float(i) / NOVA_BULLET_COUNT
+		var direction := Vector2(cos(angle), sin(angle))
+		shots.append({"pos": player + direction * 28.0, "vel": direction * 420.0, "seeker": false, "nova": true})
+
 func _end_game() -> void:
 	ended = true
 	best = maxi(best, score)
@@ -305,4 +351,7 @@ func _reset_game() -> void:
 	shield_active = false
 	orb_spawn_clock = 0.0
 	next_orb_spawn = randf_range(12.0, 20.0)
+	nova_time_left = 0.0
+	nova_cooldown = 0.0
+	nova_pickups.clear()
 	ended = false

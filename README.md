@@ -19,7 +19,9 @@ Open this folder as a project in Godot 4.4 or later, then press **F6** to run th
 - **Red enemy** — standard enemy; drops a shard worth 25 points
 - **Green enemy** — moves faster; drops an emerald worth 100 points
 - **Purple enemy** — weaves from side to side; drops a seeker power-up
+- **Yellow star enemy** — drops a nova power-up
 - **Seeker power-up** — lasts 10 seconds and turns every fourth shot into a missile that homes toward the nearest enemy
+- **Nova power-up** — lasts 10 seconds and fires a ring of 16 damaging yellow bullets immediately, then repeats every 2.5 seconds
 - **Glowing blue orb** — appears occasionally; collecting it surrounds the ship with a phase shield that absorbs one enemy collision
 - Destroying any enemy also awards 10 points
 
