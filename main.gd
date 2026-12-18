@@ -122,9 +122,8 @@ func _process(delta: float) -> void:
 			enemy.pos.x = clampf(enemy.origin_x + sin(elapsed * 2.4 + enemy.phase) * 150, 30, FIELD.x - 30)
 		enemies[i] = enemy
 		if enemy.pos.y > FIELD.y + 40:
+			# Enemies that escape the playfield no longer damage the player's hull.
 			enemies.remove_at(i)
-			lives -= 1
-			if lives <= 0: _end_game()
 	for i in range(shots.size() - 1, -1, -1):
 		var shot: Dictionary = shots[i]
 		if shot.seeker and not enemies.is_empty():
