@@ -11,6 +11,7 @@ var enemies: Array[Dictionary] = []
 var shots: Array[Dictionary] = []
 var shards: Array[Vector2] = []
 var emeralds: Array[Vector2] = []
+var powerups: Array[Vector2] = []
 var score := 0
 var lives := 3
 var elapsed := 0.0
@@ -22,6 +23,8 @@ var best := 0
 var screen := "menu"
 var resolutions := [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1366, 768), Vector2i(1440, 900), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(1920, 1200), Vector2i(2560, 1440), Vector2i(3840, 2160)]
 var selected_resolution := 7
+var seeker_time_left := 0.0
+var shot_count := 0
 
 # Menu coordinates are in the fixed gameplay space; Godot scales them with the window.
 func _ui_scale() -> float:
@@ -79,6 +82,7 @@ func _process(delta: float) -> void:
 	spawn_clock += delta
 	fire_clock -= delta
 	invulnerable = maxf(0.0, invulnerable - delta)
+	seeker_time_left = maxf(0.0, seeker_time_left - delta)
 	var move := Vector2.ZERO
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): move.x -= 1
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): move.x += 1
@@ -88,18 +92,24 @@ func _process(delta: float) -> void:
 	player.x = clampf(player.x, 30, FIELD.x - 30)
 	player.y = clampf(player.y, 100, FIELD.y - 35)
 	if fire_clock <= 0:
-		shots.append({"pos": player + Vector2(0, -24), "vel": Vector2(0, -560)})
+		shot_count += 1
+		var is_seeker := seeker_time_left > 0 and shot_count % 4 == 0
+		shots.append({"pos": player + Vector2(0, -24), "vel": Vector2(0, -560), "seeker": is_seeker})
 		fire_clock = 0.22
 
 	if spawn_clock > maxf(0.38, 1.1 - elapsed * 0.012):
 		spawn_clock = 0
-		# A rarer emerald carrier moves faster and rewards careful aim.
-		var is_emerald_carrier := randf() < 0.18
-		enemies.append({"pos": Vector2(randf_range(38, FIELD.x - 38), -30), "emerald_carrier": is_emerald_carrier})
+		# Purple ships weave; emerald carriers remain a little faster than standard ships.
+		var roll := randf()
+		var enemy_type := "purple" if roll < 0.12 else ("emerald" if roll < 0.30 else "normal")
+		var spawn_x := randf_range(38, FIELD.x - 38)
+		enemies.append({"pos": Vector2(spawn_x, -30), "type": enemy_type, "phase": randf_range(0, TAU), "origin_x": spawn_x})
 	for i in range(enemies.size() - 1, -1, -1):
 		var enemy: Dictionary = enemies[i]
-		var speed_multiplier := 1.35 if enemy.emerald_carrier else 1.0
+		var speed_multiplier := 1.35 if enemy.type == "emerald" else 1.0
 		enemy.pos.y += (ENEMY_SPEED * speed_multiplier + minf(elapsed * 2.0, 100)) * delta
+		if enemy.type == "purple":
+			enemy.pos.x = clampf(enemy.origin_x + sin(elapsed * 2.4 + enemy.phase) * 150, 30, FIELD.x - 30)
 		enemies[i] = enemy
 		if enemy.pos.y > FIELD.y + 40:
 			enemies.remove_at(i)
@@ -107,6 +117,16 @@ func _process(delta: float) -> void:
 			if lives <= 0: _end_game()
 	for i in range(shots.size() - 1, -1, -1):
 		var shot: Dictionary = shots[i]
+		if shot.seeker and not enemies.is_empty():
+			# Retarget each frame so seeker missiles keep tracking the nearest live enemy.
+			var target: Vector2 = enemies[0].pos
+			var nearest_distance: float = shot.pos.distance_squared_to(target)
+			for enemy in enemies:
+				var distance: float = shot.pos.distance_squared_to(enemy.pos)
+				if distance < nearest_distance:
+					nearest_distance = distance
+					target = enemy.pos
+			shot.vel = shot.pos.direction_to(target) * 680.0
 		shot.pos += shot.vel * delta
 		shots[i] = shot
 		if shot.pos.y < -20: shots.remove_at(i)
@@ -116,14 +136,19 @@ func _process(delta: float) -> void:
 	for i in range(emeralds.size() - 1, -1, -1):
 		emeralds[i].y += 170 * delta
 		if emeralds[i].y > FIELD.y + 20: emeralds.remove_at(i)
+	for i in range(powerups.size() - 1, -1, -1):
+		powerups[i].y += 150 * delta
+		if powerups[i].y > FIELD.y + 20: powerups.remove_at(i)
 
 	for si in range(shots.size() - 1, -1, -1):
 		var hit := false
 		for ei in range(enemies.size() - 1, -1, -1):
 			var enemy: Dictionary = enemies[ei]
 			if shots[si].pos.distance_to(enemy.pos) < 27:
-				if enemy.emerald_carrier:
+				if enemy.type == "emerald":
 					emeralds.append(enemy.pos)
+				elif enemy.type == "purple":
+					powerups.append(enemy.pos)
 				else:
 					shards.append(enemy.pos)
 				enemies.remove_at(ei)
@@ -148,6 +173,11 @@ func _process(delta: float) -> void:
 		if emeralds[i].distance_to(player) < 28:
 			emeralds.remove_at(i)
 			score += 100
+	for i in range(powerups.size() - 1, -1, -1):
+		if powerups[i].distance_to(player) < 30:
+			powerups.remove_at(i)
+			seeker_time_left = 10.0
+			shot_count = 0
 	queue_redraw()
 
 func _draw() -> void:
@@ -166,13 +196,19 @@ func _draw() -> void:
 		draw_circle(p.pos, 5, Color("71f9ff"))
 		draw_line(p.pos + Vector2(0, 7), p.pos + Vector2(0, 23), Color(0.3, 0.9, 1, 0.55), 3)
 	for enemy in enemies:
-		if enemy.emerald_carrier: _draw_emerald_enemy(enemy.pos)
+		if enemy.type == "emerald": _draw_emerald_enemy(enemy.pos)
+		elif enemy.type == "purple": _draw_purple_enemy(enemy.pos)
 		else: _draw_enemy(enemy.pos)
 	for s in shards:
 		draw_colored_polygon(PackedVector2Array([s + Vector2(0, -9), s + Vector2(7, 0), s + Vector2(0, 9), s + Vector2(-7, 0)]), Color("ffd166"))
 	for e in emeralds:
 		draw_colored_polygon(PackedVector2Array([e + Vector2(0, -12), e + Vector2(9, 0), e + Vector2(0, 12), e + Vector2(-9, 0)]), Color("43e08b"))
 		draw_circle(e, 3, Color("d4ffe7"))
+	for p in powerups:
+		draw_colored_polygon(PackedVector2Array([p + Vector2(0, -12), p + Vector2(10, -5), p + Vector2(10, 5), p + Vector2(0, 12), p + Vector2(-10, 5), p + Vector2(-10, -5)]), Color("c77dff"))
+		draw_string(ThemeDB.fallback_font, p + Vector2(-4, 5), "S", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("ffffff"))
+	if seeker_time_left > 0:
+		draw_string(ThemeDB.fallback_font, Vector2(28, 96), "SEEKER READY  •  %.1fs" % seeker_time_left, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("c77dff"))
 	if invulnerable <= 0 or int(elapsed * 12) % 2 == 0: _draw_player(player)
 	if ended:
 		draw_rect(Rect2(0, 0, FIELD.x, FIELD.y), Color(0.01, 0.02, 0.06, 0.76))
@@ -210,6 +246,11 @@ func _draw_emerald_enemy(p: Vector2) -> void:
 	draw_colored_polygon(PackedVector2Array([p + Vector2(0, 25), p + Vector2(25, -11), p + Vector2(11, -6), p + Vector2(0, -21), p + Vector2(-11, -6), p + Vector2(-25, -11)]), Color("42d98b"))
 	draw_circle(p + Vector2(0, 3), 6, Color("c2ffe0"))
 
+func _draw_purple_enemy(p: Vector2) -> void:
+	# The purple color and broad wings distinguish the weaving powerup carrier.
+	draw_colored_polygon(PackedVector2Array([p + Vector2(0, 23), p + Vector2(27, -8), p + Vector2(12, -4), p + Vector2(0, -20), p + Vector2(-12, -4), p + Vector2(-27, -8)]), Color("a855f7"))
+	draw_circle(p + Vector2(0, 3), 6, Color("ead4ff"))
+
 func _end_game() -> void:
 	ended = true
 	best = maxi(best, score)
@@ -223,10 +264,13 @@ func _reset_game() -> void:
 	shots.clear()
 	shards.clear()
 	emeralds.clear()
+	powerups.clear()
 	score = 0
 	lives = 3
 	elapsed = 0
 	spawn_clock = 0
 	fire_clock = 0
 	invulnerable = 0
+	seeker_time_left = 0
+	shot_count = 0
 	ended = false
